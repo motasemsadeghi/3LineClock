@@ -44,6 +44,13 @@ svg text{fill:var(--fg);font-family:inherit}
 .chip{font:inherit;font-size:14px;color:var(--fg);background:transparent;border:1.5px solid var(--line);
   border-radius:999px;padding:7px 14px;cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+#slots{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#frm{display:none;margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px}
+#frm.open{display:block}
+#frm label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
+#frm input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:8px 10px;border-radius:8px;border:1.5px solid var(--line);background:transparent;color:var(--fg)}
+#frm .row{display:flex;gap:8px;margin-top:12px}
+#err{font-size:13px;margin-top:6px;min-height:1em}
 </style>
 </head>
 <body>
@@ -51,6 +58,14 @@ svg text{fill:var(--fg);font-family:inherit}
 <svg id="s" viewBox="0 0 360 720" preserveAspectRatio="xMidYMid meet" role="img" aria-label="سه خط زمان: دیروز، امروز، فردا"></svg>
 <div id="panel" role="dialog" aria-label="انتخاب منطقه‌های زمانی">
   <h2>منطقه‌های زمانی را انتخاب کنید</h2>
+  <div id="slots"></div>
+  <div id="frm">
+    <label for="fn">اسم</label><input id="fn" dir="auto" maxlength="24" autocomplete="off">
+    <label for="fo">اختلاف ساعت با ساعت جهانی (UTC) — مثلاً ایران ۳:۳۰، ترکیه ۳، نیویورک منفی ۵</label>
+    <input id="fo" dir="ltr" inputmode="text" autocomplete="off">
+    <div id="err"></div>
+    <div class="row"><button class="chip" id="fs">ذخیره</button><button class="chip" id="fc">انصراف</button><button class="chip" id="fd">حذف</button></div>
+  </div>
   <div id="chips"></div>
 </div>
 <script>
@@ -64,7 +79,9 @@ const CITIES=[["لندن","Europe/London"],["استانبول","Europe/Istanbul"
 ["ونکوور","America/Vancouver"],["رم","Europe/Rome"],["لس‌آنجلس","America/Los_Angeles"]];
 const NS="http://www.w3.org/2000/svg",svg=document.getElementById("s");
 const base=Intl.DateTimeFormat().resolvedOptions().timeZone;
-const nameOf=tz=>{const c=CITIES.find(c=>c[1]===tz);return c?c[0]:tz.split("/").pop().replace(/_/g," ")};
+let slots=[null,null];
+try{const q=JSON.parse(localStorage.getItem("tzslots"));if(Array.isArray(q)&&q.length===2)slots=q}catch(e){}
+const nameOf=tz=>{if(tz.startsWith("slot:")){const s=slots[+tz.slice(5)];return s?s.name:""}const c=CITIES.find(c=>c[1]===tz);return c?c[0]:tz.split("/").pop().replace(/_/g," ")};
 let sel=null;
 try{sel=JSON.parse(localStorage.getItem("tzsel"))}catch(e){}
 if(!Array.isArray(sel))sel=["Europe/London","Asia/Tokyo","America/Edmonton"];
@@ -81,10 +98,13 @@ const st=el("g",{});svg.appendChild(st);
 });
 const dyn=el("g",{});svg.appendChild(dyn);
 const fmt=tz=>new Intl.DateTimeFormat("en-GB",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric"});
-function pos(tz,now){const o={};fmt(tz).formatToParts(now).forEach(p=>o[p.type]=+p.value);
+function pos(tz,now){
+  if(tz.startsWith("slot:")){const s=slots[+tz.slice(5)],d=new Date(now.getTime()+(s?s.off:0)*36e5);
+    return{day:Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())/864e5,f:(d.getUTCHours()*3600+d.getUTCMinutes()*60+d.getUTCSeconds())/86400}}
+  const o={};fmt(tz).formatToParts(now).forEach(p=>o[p.type]=+p.value);
   return{day:Date.UTC(o.year,o.month-1,o.day)/864e5,f:(o.hour*3600+o.minute*60+o.second)/86400}}
 function draw(){
-  const now=new Date(),b=pos(base,now),items=[{tz:base,isBase:true},...sel.filter(t=>t!==base).map(tz=>({tz}))];
+  const now=new Date(),b=pos(base,now),items=[{tz:base,isBase:true},...sel.filter(t=>t!==base&&(!t.startsWith("slot:")||slots[+t.slice(5)])).map(tz=>({tz}))];
   const cols={"-1":[],"0":[],"1":[]};
   items.forEach(it=>{const p=pos(it.tz,now);let d=Math.max(-1,Math.min(1,Math.round(p.day-b.day)));
     it.y=TOP+H*p.f;it.x=COL[d];cols[d].push(it)});
@@ -106,9 +126,41 @@ CITIES.filter(c=>c[1]!==base).sort((a,b)=>off(a[1])-off(b[1])).forEach(([n,tz])=
     b.setAttribute("aria-pressed",sel.includes(tz));
     try{localStorage.setItem("tzsel",JSON.stringify(sel))}catch(e){}draw()};
   chips.appendChild(b)});
+const slotsEl=document.getElementById("slots"),frm=document.getElementById("frm"),fn=document.getElementById("fn"),fo=document.getElementById("fo"),err=document.getElementById("err"),fd=document.getElementById("fd"),fs=document.getElementById("fs");
+let editing=-1;
+const saveAll=()=>{try{localStorage.setItem("tzsel",JSON.stringify(sel));localStorage.setItem("tzslots",JSON.stringify(slots))}catch(e){}};
+const fa=n=>String(n).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[d]);
+function parseOff(v){
+  v=v.trim().replace(/[۰-۹]/g,c=>c.charCodeAt(0)-1776).replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/[−–—‑]/g,"-").replace(/[٫،,]/g,".");
+  const m=v.match(/^([+-]?)(\d{1,2}):(\d{2})$/);let x;
+  if(m)x=(+m[2]+m[3]/60)*(m[1]==="-"?-1:1);
+  else if(/^[+-]?\d{1,2}(\.\d+)?$/.test(v))x=parseFloat(v);
+  else return null;
+  return x>=-12&&x<=14?x:null}
+function openForm(i){editing=i;const s=slots[i];fn.value=s?s.name:"";fo.value=s?s.raw:"";err.textContent="";fd.style.display=s?"":"none";frm.classList.add("open");fn.focus()}
+const closeForm=()=>frm.classList.remove("open");
+function renderSlots(){
+  slotsEl.textContent="";
+  slots.forEach((s,i)=>{
+    const id="slot:"+i,w=document.createElement("span"),b=document.createElement("button");
+    w.style.cssText="display:inline-flex;gap:4px";b.className="chip";
+    if(s){b.textContent=s.name;b.setAttribute("aria-pressed",sel.includes(id));
+      b.onclick=()=>{sel=sel.includes(id)?sel.filter(t=>t!==id):[...sel,id];saveAll();renderSlots();draw()};
+      const e=document.createElement("button");e.className="chip";e.textContent="✎";e.setAttribute("aria-label","ویرایش");e.onclick=()=>openForm(i);w.append(b,e)}
+    else{b.textContent="＋ جای خالی "+fa(i+1);b.onclick=()=>openForm(i);w.append(b)}
+    slotsEl.appendChild(w)})}
+fs.onclick=()=>{const name=fn.value.trim(),off=parseOff(fo.value);
+  if(!name){err.textContent="اسم را بنویسید.";return}
+  if(off===null){err.textContent="اختلاف ساعت معتبر نیست (از منفی ۱۲ تا ۱۴).";return}
+  slots[editing]={name,off,raw:fo.value.trim()};const id="slot:"+editing;if(!sel.includes(id))sel=[...sel,id];
+  saveAll();closeForm();renderSlots();draw()};
+document.getElementById("fc").onclick=closeForm;
+fd.onclick=()=>{slots[editing]=null;sel=sel.filter(t=>t!=="slot:"+editing);saveAll();closeForm();renderSlots();draw()};
+fo.onkeydown=e=>{if(e.key==="Enter")fs.click()};
+renderSlots();
 function toggle(o){panel.classList.toggle("open",o);dia.setAttribute("aria-expanded",o)}
 dia.onclick=e=>{e.stopPropagation();toggle(!panel.classList.contains("open"))};
-document.addEventListener("click",e=>{if(!panel.contains(e.target))toggle(false)});
+document.addEventListener("click",e=>{if(!e.composedPath().includes(panel))toggle(false)});
 draw();setInterval(draw,15000);
 let dp=null;
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();dp=e;
