@@ -51,6 +51,8 @@ svg text{fill:var(--fg);font-family:inherit}
 #frm input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:8px 10px;border-radius:8px;border:1.5px solid var(--line);background:transparent;color:var(--fg)}
 #frm .row{display:flex;gap:8px;margin-top:12px}
 #err{font-size:13px;margin-top:6px;min-height:1em}
+#frm label.ck{display:flex;align-items:center;gap:8px;color:var(--fg);font-size:14px;margin-top:12px}
+#frm input[type=checkbox]{width:auto;margin:0}
 </style>
 </head>
 <body>
@@ -63,6 +65,7 @@ svg text{fill:var(--fg);font-family:inherit}
     <label for="fn">اسم</label><input id="fn" dir="auto" maxlength="24" autocomplete="off">
     <label for="fo">اختلاف ساعت با ساعت جهانی (UTC) — مثلاً ایران ۳:۳۰، ترکیه ۳، نیویورک منفی ۵</label>
     <input id="fo" dir="ltr" inputmode="text" autocomplete="off">
+    <label class="ck"><input type="checkbox" id="fdst">ساعت تابستانی (یک ساعت جلوتر)</label>
     <div id="err"></div>
     <div class="row"><button class="chip" id="fs">ذخیره</button><button class="chip" id="fc">انصراف</button><button class="chip" id="fd">حذف</button></div>
   </div>
@@ -99,7 +102,7 @@ const st=el("g",{});svg.appendChild(st);
 const dyn=el("g",{});svg.appendChild(dyn);
 const fmt=tz=>new Intl.DateTimeFormat("en-GB",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric"});
 function pos(tz,now){
-  if(tz.startsWith("slot:")){const s=slots[+tz.slice(5)],d=new Date(now.getTime()+(s?s.off:0)*36e5);
+  if(tz.startsWith("slot:")){const s=slots[+tz.slice(5)],d=new Date(now.getTime()+(s?s.off+(s.dst?1:0):0)*36e5);
     return{day:Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())/864e5,f:(d.getUTCHours()*3600+d.getUTCMinutes()*60+d.getUTCSeconds())/86400}}
   const o={};fmt(tz).formatToParts(now).forEach(p=>o[p.type]=+p.value);
   return{day:Date.UTC(o.year,o.month-1,o.day)/864e5,f:(o.hour*3600+o.minute*60+o.second)/86400}}
@@ -137,7 +140,7 @@ function parseOff(v){
   else if(/^[+-]?\d{1,2}(\.\d+)?$/.test(v))x=parseFloat(v);
   else return null;
   return x>=-12&&x<=14?x:null}
-function openForm(i){editing=i;const s=slots[i];fn.value=s?s.name:"";fo.value=s?s.raw:"";err.textContent="";fd.style.display=s?"":"none";frm.classList.add("open");fn.focus()}
+function openForm(i){editing=i;const s=slots[i];fn.value=s?s.name:"";fo.value=s?s.raw:"";document.getElementById("fdst").checked=!!(s&&s.dst);err.textContent="";fd.style.display=s?"":"none";frm.classList.add("open");fn.focus()}
 const closeForm=()=>frm.classList.remove("open");
 function renderSlots(){
   slotsEl.textContent="";
@@ -152,7 +155,7 @@ function renderSlots(){
 fs.onclick=()=>{const name=fn.value.trim(),off=parseOff(fo.value);
   if(!name){err.textContent="اسم را بنویسید.";return}
   if(off===null){err.textContent="اختلاف ساعت معتبر نیست (از منفی ۱۲ تا ۱۴).";return}
-  slots[editing]={name,off,raw:fo.value.trim()};const id="slot:"+editing;if(!sel.includes(id))sel=[...sel,id];
+  slots[editing]={name,off,raw:fo.value.trim(),dst:document.getElementById("fdst").checked};const id="slot:"+editing;if(!sel.includes(id))sel=[...sel,id];
   saveAll();closeForm();renderSlots();draw()};
 document.getElementById("fc").onclick=closeForm;
 fd.onclick=()=>{slots[editing]=null;sel=sel.filter(t=>t!=="slot:"+editing);saveAll();closeForm();renderSlots();draw()};
